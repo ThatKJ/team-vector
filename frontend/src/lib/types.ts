@@ -46,10 +46,31 @@ export interface InterviewTurn {
   };
 }
 
+export interface PersistedInterviewTurn {
+  id: string;
+  role: "interviewer" | "candidate";
+  content: string;
+  turnNumber: number;
+  topic?: string;
+  questionType?: string;
+  difficulty?: number;
+}
+
+export interface ResumeInterviewResponse {
+  sessionId: string;
+  candidateId: string;
+  status: "INITIALIZING" | "ASSESSING" | "COMPLETED" | "ERROR";
+  startedAt?: string | null;
+  currentTurn: number;
+  turns: PersistedInterviewTurn[];
+  telemetry?: InterviewTurn["telemetry"];
+}
+
 export interface StartInterviewResponse {
   interview_id: string;
   status: string;
   started_at?: string | null;
+  is_complete?: boolean;
   first_turn: InterviewTurn;
 }
 

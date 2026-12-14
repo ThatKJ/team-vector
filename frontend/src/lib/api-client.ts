@@ -1,4 +1,4 @@
-import { Candidate, StartInterviewResponse, SubmitAnswerRequest, SubmitAnswerResponse, InterviewReport } from "./types";
+import { Candidate, StartInterviewResponse, SubmitAnswerRequest, SubmitAnswerResponse, InterviewReport, ResumeInterviewResponse } from "./types";
 
 // Demo dossier used when a report cannot be fetched (e.g. a session id that was
 // never finalized, or no backend running). Keeps the report page demo-safe.
@@ -165,7 +165,8 @@ class ApiClient {
       // Map backend format to frontend format
       return {
         interview_id: sessionId, 
-        status: "in_progress",
+        status: data.done ? "completed" : "in_progress",
+        is_complete: Boolean(data.done),
         started_at: data.startedAt ?? null,
         first_turn: {
           turn_id: "turn_1",
@@ -184,6 +185,21 @@ class ApiClient {
     } finally {
       clearTimeout(timeout);
     }
+  }
+
+  async resumeInterview(sessionId: string): Promise<ResumeInterviewResponse> {
+    const res = await fetch(`${this.baseUrl}/interviews/${sessionId}`);
+    if (!res.ok) {
+      const errData = await res.json().catch(() => ({}));
+      const error = new Error(errData.error || "Failed to restore interview") as Error & {
+        code?: string;
+        status?: number;
+      };
+      error.code = errData.code;
+      error.status = res.status;
+      throw error;
+    }
+    return res.json();
   }
 
   async submitAnswer(interviewId: string, payload: SubmitAnswerRequest): Promise<SubmitAnswerResponse> {

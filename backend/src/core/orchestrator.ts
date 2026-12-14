@@ -67,11 +67,21 @@ export class InterviewOrchestrator {
       return this.generateQuestionPhase(sessionId, currentTurnNumber + 1, state);
     }
 
-    // 1. Record candidate answer
-    const turn = await addInterviewTurn(sessionId, currentTurnNumber + 1, 'candidate', candidateMessage);
+    // 1. Record the candidate answer. If the browser lost its connection after
+    // the answer was saved, reuse that pending answer rather than persisting a
+    // duplicate when the client retries or restores the session.
+    const lastRecordedTurn = history[history.length - 1];
+    const hasPendingAnswer =
+      lastRecordedTurn?.role === 'candidate' &&
+      lastRecordedTurn.turn_number === currentTurnNumber + 1;
+    const turn = hasPendingAnswer
+      ? lastRecordedTurn
+      : await addInterviewTurn(sessionId, currentTurnNumber + 1, 'candidate', candidateMessage);
+    const answerToEvaluate = hasPendingAnswer ? lastRecordedTurn.content : candidateMessage;
+    const historyBeforeAnswer = hasPendingAnswer ? history.slice(0, -1) : history;
 
     // 2. Evaluate answer
-    const lastQuestionTurn = history[history.length - 1];
+    const lastQuestionTurn = [...history].reverse().find((entry) => entry.role === 'interviewer');
     const targetCompetency = session.current_competency || 'General';
     const targetConcept = lastQuestionTurn?.target_concept || 'Background';
     
@@ -79,8 +89,8 @@ export class InterviewOrchestrator {
       targetCompetency, 
       targetConcept, 
       lastQuestionTurn?.content || '', 
-      candidateMessage, 
-      history.map((h: any) => ({ role: h.role === 'interviewer' ? 'assistant' : 'user', content: h.content })),
+      answerToEvaluate,
+      historyBeforeAnswer.map((h: any) => ({ role: h.role === 'interviewer' ? 'assistant' : 'user', content: h.content })),
       sessionId
     );
 

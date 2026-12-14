@@ -78,3 +78,41 @@ Acts as the main orchestrator for the interview lifecycle. Use this endpoint to 
   - `message` provided but no active session found for `sessionId`.
 - **500 Internal Server Error:**
   - LLM failure, validation error, etc.
+
+### 3. Restoring an Interview
+
+`GET /api/interviews/:id` restores an existing interview without generating a
+new question or changing session state. The frontend calls it when an interview
+page loads, so a reload or browser restart preserves the complete transcript.
+
+**Response (200 OK):**
+
+```json
+{
+  "sessionId": "abc-123",
+  "candidateId": "CAND-003",
+  "status": "ASSESSING",
+  "startedAt": "2026-01-01T12:00:00.000Z",
+  "currentTurn": 2,
+  "turns": [
+    {
+      "id": "turn-1",
+      "role": "interviewer",
+      "content": "How would you design a vector search pipeline?",
+      "turnNumber": 1,
+      "topic": "RAG Architecture"
+    },
+    {
+      "id": "turn-2",
+      "role": "candidate",
+      "content": "I would begin by...",
+      "turnNumber": 2
+    }
+  ]
+}
+```
+
+- **404 Not Found:** No session exists for the supplied ID.
+- **Completed sessions:** The frontend redirects directly to their report.
+- **Pending answer:** If an answer was persisted before an AI request failed,
+  retrying the interview continues processing that answer without inserting it twice.
