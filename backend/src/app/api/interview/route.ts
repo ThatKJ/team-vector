@@ -19,10 +19,39 @@ export async function POST(request: Request) {
           const { isNew, state, startedAt } = await InterviewOrchestrator.initializeSession(candidate.id, sessionId);
           
           if (!isNew) {
-            // Idempotent: return the last generated question
+            // Idempotent: return the last generated question. If session
+            // creation succeeded but question generation failed, resume the
+            // interrupted initialization instead of returning a blank reply.
             const { getInterviewHistory } = await import('@/db/sessions');
             const history = await getInterviewHistory(sessionId);
-            const lastInterviewerTurn = history.reverse().find((h: any) => h.role === 'interviewer');
+            const lastRecordedTurn = history[history.length - 1];
+            const lastInterviewerTurn = [...history].reverse().find((h: any) => h.role === 'interviewer');
+            if (lastRecordedTurn?.role === 'candidate') {
+              const processResult = await InterviewOrchestrator.processTurn(sessionId, '');
+              return {
+                sessionId,
+                startedAt: startedAt ?? null,
+                reply: (processResult as any).reply,
+                done: (processResult as any).done,
+                assessmentSignal: (processResult as any).assessmentSignal,
+                nextAction: (processResult as any).nextAction,
+                telemetry: (processResult as any).telemetry
+              };
+            }
+
+            if (!lastInterviewerTurn) {
+              const processResult = await InterviewOrchestrator.processTurn(sessionId, '');
+              return {
+                sessionId,
+                startedAt: startedAt ?? null,
+                reply: (processResult as any).reply,
+                done: false,
+                assessmentSignal: (processResult as any).assessmentSignal,
+                nextAction: (processResult as any).nextAction,
+                telemetry: (processResult as any).telemetry
+              };
+            }
+
             const lastTrajectory = state.trajectory[state.trajectory.length - 1] || {};
             
             return {

@@ -3,7 +3,7 @@
 import { useState, useEffect, useRef, useCallback } from "react";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
 import { apiClient } from "@/lib/api-client";
-import { Candidate, InterviewTurn } from "@/lib/types";
+import { Candidate, InterviewTurn, ResumeInterviewResponse } from "@/lib/types";
 import { ArrowRight, Bot, Check, Loader2, Timer } from "lucide-react";
 import { motion, AnimatePresence } from "framer-motion";
 import { Navbar } from "@/components/ui/Navbar";
@@ -21,7 +21,7 @@ function formatElapsed(seconds: number) {
   return `${m}:${s}`;
 }
 
-type EngineError = { message?: string; code?: string };
+type EngineError = { message?: string; code?: string; status?: number };
 
 const AI_UNAVAILABLE_MESSAGE =
   "The AI interviewer is temporarily busy. Your progress has been saved. You can resume shortly.";
@@ -101,6 +101,59 @@ export default function InterviewPage() {
     setInitStatus("initializing");
     setError(null);
     try {
+      let restored: ResumeInterviewResponse | null = null;
+
+      try {
+        restored = await apiClient.resumeInterview(id);
+      } catch (resumeError: unknown) {
+        const resumeStatus = (resumeError as EngineError).status;
+        if (resumeStatus !== 404) throw resumeError;
+      }
+
+      if (restored?.status === "COMPLETED") {
+        router.replace(`/report/${id}`);
+        return;
+      }
+
+      if (restored && restored.turns.length > 0) {
+        if (restored.startedAt) startedAtRef.current = restored.startedAt;
+        const lastInterviewerIndex = restored.turns.reduce(
+          (last, turn, index) => (turn.role === "interviewer" ? index : last),
+          -1
+        );
+        const restoredTranscript = restored.turns.map((turn, index): TranscriptMessage => {
+          if (turn.role === "candidate") {
+            return { type: "candidate", text: turn.content };
+          }
+          return {
+            type: "interviewer",
+            turn: {
+              turn_id: turn.id,
+              question: turn.content,
+              topic: turn.topic || "Adaptive follow-up",
+              turn_number: turn.turnNumber,
+              telemetry: index === lastInterviewerIndex ? restored.telemetry : undefined,
+            },
+          };
+        });
+        setTranscript(restoredTranscript);
+
+        if (restored.turns[restored.turns.length - 1].role === "candidate") {
+          const res = await apiClient.startInterview(id, candidateId);
+          if (res.is_complete) {
+            await apiClient.finalizeInterview(id);
+            router.replace(`/report/${id}`);
+            return;
+          }
+          setTranscript((current) => [
+            ...current,
+            { type: "interviewer", turn: res.first_turn },
+          ]);
+        }
+        setInitStatus("ready");
+        return;
+      }
+
       const res = await apiClient.startInterview(id, candidateId);
       if (res.started_at) startedAtRef.current = res.started_at;
       setTranscript([{ type: "interviewer", turn: res.first_turn }]);
@@ -115,7 +168,7 @@ export default function InterviewPage() {
       }
       setInitStatus("error");
     }
-  }, [id, candidateId]);
+  }, [id, candidateId, router]);
 
   useEffect(() => {
     if (initCalledRef.current) return;
